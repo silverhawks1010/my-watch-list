@@ -1,0 +1,10 @@
+# Virtualenv
+.env/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Django
+db.sqlite3
