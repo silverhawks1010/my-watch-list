@@ -8,3 +8,8 @@ __pycache__/
 
 # Django
 db.sqlite3
+
+# Identifiants TMDB
+tmdb.env
+franceconnect.env
+google.env

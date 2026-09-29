@@ -5,6 +5,7 @@ name = "pypi"
 
 [packages]
 django = '==6'
+mozilla-django-oidc = "*"
 
 [dev-packages]
 

@@ -1,0 +1,52 @@
+{% extends 'tasks/base.html' %}
+
+{% block title %}{{ label }} · My Watch List{% endblock %}
+
+{% block content %}
+<section class="hero">
+	<h1>{{ label }}</h1>
+	<div class="explore-links">
+		{% for slug, category in categories.items %}
+		<a class="chip{% if slug == current %} is-active{% endif %}" href="{% url 'explore' slug %}">{{ category.label }}</a>
+		{% endfor %}
+	</div>
+	<p class="muted">
+		Aussi disponible en JSON : <a href="{% url 'api_series' current %}"><code>GET {% url 'api_series' current %}</code></a>
+	</p>
+</section>
+
+{% if shows %}
+<div class="grid">
+	{% for show in shows %}
+	<article class="card">
+		<div class="poster">
+			{% if show.poster_url %}
+			<img src="{{ show.poster_url }}" alt="Affiche de {{ show.title }}" loading="lazy">
+			{% else %}
+			<div class="poster-placeholder">{{ show.title|slice:":1" }}</div>
+			{% endif %}
+			{% if show.vote_average %}<span class="badge badge-rating">★ {{ show.vote_average|floatformat:1 }}</span>{% endif %}
+		</div>
+		<div class="card-body">
+			<h3 class="card-title">{{ show.title }}</h3>
+			<p class="card-meta">{% if show.first_air_date %}{{ show.first_air_date|date:"Y" }}{% endif %}</p>
+			<p class="card-overview">{{ show.overview|truncatewords:25 }}</p>
+			<div class="card-actions">
+				{% if show.in_watchlist %}
+				<span class="btn btn-sm btn-ghost is-disabled">Déjà dans la watchlist</span>
+				{% else %}
+				<form method="POST" action="{% url 'add_series' show.tmdb_id %}">
+					{% csrf_token %}
+					<input type="hidden" name="next" value="{{ request.path }}">
+					<button type="submit" class="btn btn-sm">+ Ajouter</button>
+				</form>
+				{% endif %}
+			</div>
+		</div>
+	</article>
+	{% endfor %}
+</div>
+{% else %}
+<div class="empty"><p>Aucune série trouvée.</p></div>
+{% endif %}
+{% endblock %}

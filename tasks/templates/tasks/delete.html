@@ -1,6 +1,13 @@
-<p>Are you sure you want to delete "{{ item }}"?</p>
-<a href="{% url 'list' %}">Cancel</a>
-<form method="POST" action=""> 
-	{% csrf_token %}
-	<input type="submit" name="confirm">
-</form>
+{% extends 'tasks/base.html' %}
+
+{% block content %}
+<section class="confirm">
+	<h1>Retirer de la watchlist ?</h1>
+	<p>« {{ item }} » sera retiré de ta watchlist.</p>
+	<form method="POST" action="">
+		{% csrf_token %}
+		<a class="btn btn-ghost" href="{% url 'list' %}">Annuler</a>
+		<button class="btn btn-danger" type="submit" name="confirm">Retirer</button>
+	</form>
+</section>
+{% endblock %}

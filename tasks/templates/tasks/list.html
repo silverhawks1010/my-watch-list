@@ -1,73 +1,72 @@
-<link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/css/bootstrap.min.css" integrity="sha384-ggOyR0iXCbMQv3Xipma34MD+dH/1fQ784/j6cY/iJTQUOhcWr7x9JvoRxT2MZw1T" crossorigin="anonymous">
+{% extends 'tasks/base.html' %}
 
-<style>
+{% block content %}
+<section class="hero">
+	<h1>Ma watchlist</h1>
+	<p class="muted">Remplis ta liste avec les séries du moment sur tes plateformes.</p>
 
-	body{
-		background-color: #3a86ff;
-	}
+	<div class="provider-actions">
+		{% for slug, provider in providers.items %}
+		<form method="POST" action="{% url 'add_from_provider' slug %}">
+			{% csrf_token %}
+			<button type="submit" class="btn btn-provider btn-{{ slug }}">
+				Ajouter 10 séries {{ provider.name }} à ma watchlist
+			</button>
+		</form>
+		{% endfor %}
+	</div>
 
-	input{
-		width: 100%;
-		padding: 12px 20px;
-		margin: 8px 0;
-		box-sizing: border-box;
-	}
+	<div class="explore-links">
+		<span class="muted">Explorer :</span>
+		{% for slug, category in categories.items %}
+		<a class="chip" href="{% url 'explore' slug %}">{{ category.label }}</a>
+		{% endfor %}
+	</div>
+</section>
 
-	input::placeholder {
-	  color: #d3d3d3;
-	}
-
-	.submit{
-		background-color: #6BA3E8;
-	}
-
-	.center-column{
-		width:600px;
-		margin: 20px auto;
-		padding:20px;
-		background-color: #fff;
-		border-radius: 3px;
-		box-shadow: 6px 2px 30px 0px rgba(0,0,0,0.75);
-	}
-
-	.item-row{
-		background-color: #8338ec;
-		margin: 10px;
-		padding: 20px;
-		border-radius: 3px;
-		color: #fff;
-		font-size: 16px;
-		box-shadow: 0px -1px 10px -4px rgba(0,0,0,0.75);
-	}
-
-	.btn-danger{
-		background-color: #ffbe0b;
-		border-color: #e59400;
-	}
-
-</style>
-<h1 style="text-align: center; color: #fb5607; font-size: 125px;        text-shadow: -10px 0 black, 0 10px black, 10px 0 black, 0 -10px black;
-
-"><b>TO DO LIST</b></h1>
-<div  class="center-column">
-	<form method="POST" action="/">
+<section>
+	<form class="manual-add" method="POST" action="/">
 		{% csrf_token %}
-		{{form.title}}
-		<input class="btn btn-info" type="submit" name="Create Task">
+		{{ form.title }}
+		<button class="btn" type="submit">Ajouter</button>
 	</form>
 
-	<div class="todo-list">
-	{% for task in tasks %}
-		<div class="item-row">
-			<a class="btn btn-sm btn-info" href = "{% url 'update_task' task.id %}">Update</a>
-			<a class="btn btn-sm btn-danger" href = "{% url 'delete' task.id %}">Delete</a>
-			{% if task.complete == True %}
-			<strike>{{task}}</strike>
-			{% else %}
-			<span>{{task}}</span>
-			{% endif %}
-
-		</div>
-	{% endfor %}
+	{% if tasks %}
+	<p class="muted count">{{ tasks|length }} titre{{ tasks|length|pluralize }} dans la watchlist</p>
+	<div class="grid">
+		{% for task in tasks %}
+		<article class="card{% if task.complete %} is-watched{% endif %}">
+			<div class="poster">
+				{% if task.poster_url %}
+				<img src="{{ task.poster_url }}" alt="Affiche de {{ task.title }}" loading="lazy">
+				{% else %}
+				<div class="poster-placeholder">{{ task.title|slice:":1" }}</div>
+				{% endif %}
+				{% if task.complete %}<span class="badge badge-watched">Vu</span>{% endif %}
+				{% if task.vote_average %}<span class="badge badge-rating">★ {{ task.vote_average|floatformat:1 }}</span>{% endif %}
+			</div>
+			<div class="card-body">
+				<h3 class="card-title">{{ task.title }}</h3>
+				<p class="card-meta">
+					{% if task.first_air_date %}{{ task.first_air_date|date:"Y" }}{% endif %}
+					{% if task.provider %}· {{ task.provider }}{% endif %}
+				</p>
+				<div class="card-actions">
+					<form method="POST" action="{% url 'toggle_watched' task.id %}">
+						{% csrf_token %}
+						<button type="submit" class="btn btn-sm">{% if task.complete %}Pas vu{% else %}Marquer vu{% endif %}</button>
+					</form>
+					<a class="btn btn-sm btn-ghost" href="{% url 'delete' task.id %}">Retirer</a>
+				</div>
+			</div>
+		</article>
+		{% endfor %}
 	</div>
-</div>
+	{% else %}
+	<div class="empty">
+		<p>Ta watchlist est vide.</p>
+		<p class="muted">Utilise un des boutons ci-dessus pour ajouter des séries.</p>
+	</div>
+	{% endif %}
+</section>
+{% endblock %}
