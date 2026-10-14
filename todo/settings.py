@@ -10,23 +10,32 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/3.2/ref/settings/
 """
 
-import os
 from pathlib import Path
+
+import environ
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Configuration et secrets : uniquement des variables d'environnement (https://django-environ.readthedocs.io/).
+# En local, elles peuvent aussi être lues dans des fichiers non versionnés à la racine du projet
+# (django.env, tmdb.env, franceconnect.env, google.env) ; une variable déjà définie l'emporte.
+# Avec Docker, elles viennent de docker.env (voir docker.env.example).
+env = environ.Env()
+for _name in ('django.env', 'tmdb.env', 'franceconnect.env', 'google.env'):
+    if (BASE_DIR / _name).exists():
+        environ.Env.read_env(BASE_DIR / _name)
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-=8e&h2naz6*na6mne4y8l1m@rr=(igde^7rz2cmal)r_o)raoo'
+# Checklist de déploiement : https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
+# (vérification : python manage.py check --deploy)
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+SECRET_KEY = env('DJANGO_SECRET_KEY')
 
-ALLOWED_HOSTS = []
+DEBUG = env.bool('DJANGO_DEBUG', default=False)
+
+ALLOWED_HOSTS = env.list('DJANGO_ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
+CSRF_TRUSTED_ORIGINS = env.list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
 
 
 # Application definition
@@ -44,6 +53,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # En premier : l'identifiant de requête figure dans tous les logs émis ensuite.
+    'todo.request_id.RequestIdMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -78,12 +89,17 @@ WSGI_APPLICATION = 'todo.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/3.2/ref/settings/#databases
 
+# DATABASE_URL, par ex. postgres://user:password@db:5432/watchlist (SQLite par défaut en local).
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': env.db('DATABASE_URL', default=f'sqlite:///{BASE_DIR / "db.sqlite3"}'),
 }
+# Connexions persistantes : chaque worker gunicorn garde sa connexion PostgreSQL ouverte.
+DATABASES['default']['CONN_MAX_AGE'] = env.int('DB_CONN_MAX_AGE', default=60)
+DATABASES['default']['CONN_HEALTH_CHECKS'] = True
+
+# Sessions en base (le défaut de Django, explicité ici) : elles sont partagées par toutes les
+# instances de l'app derrière nginx, un utilisateur peut donc changer d'instance à chaque requête.
+SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 
 
 # Password validation
@@ -123,6 +139,40 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/3.2/howto/static-files/
 
 STATIC_URL = '/static/'
+# collectstatic copie ici les fichiers statiques, servis ensuite directement par nginx.
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+
+# HTTPS (derrière nginx). Désactivé par défaut : en local, le site est servi en HTTP sur
+# http://localhost:8080 (URL de retour déclarée chez FranceConnect). Avec un vrai certificat,
+# DJANGO_HTTPS=True active les cookies sécurisés, la redirection HTTPS et HSTS.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+HTTPS = env.bool('DJANGO_HTTPS', default=False)
+SECURE_SSL_REDIRECT = HTTPS
+SESSION_COOKIE_SECURE = HTTPS
+CSRF_COOKIE_SECURE = HTTPS
+SECURE_HSTS_SECONDS = 31536000 if HTTPS else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS
+SECURE_HSTS_PRELOAD = HTTPS
+SECURE_REFERRER_POLICY = 'same-origin'
+
+# Journaux sur la sortie standard (récupérés par docker compose logs), une ligne par événement :
+#   2026-10-14 10:12:01,532 WARNING rid=3f2a… tasks.tmdb: TMDB call /discover/tv page=1 -> 429 (85 ms)
+# rid = identifiant de requête généré par nginx (même valeur dans son access log).
+# Niveaux : INFO = fonctionnement normal (appel TMDB, hit de cache), WARNING = incident géré
+# (TMDB en panne, requête 4xx), ERROR = à traiter (erreur 500, disjoncteur TMDB ouvert, config).
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {'request_id': {'()': 'todo.request_id.RequestIdFilter'}},
+    'formatters': {
+        'app': {'format': '%(asctime)s %(levelname)s rid=%(request_id)s %(name)s: %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'filters': ['request_id'], 'formatter': 'app'},
+    },
+    'root': {'handlers': ['console'], 'level': env('DJANGO_LOG_LEVEL', default='INFO')},
+}
 
 
 # Authentification
@@ -131,30 +181,43 @@ LOGIN_REDIRECT_URL = 'list'
 LOGOUT_REDIRECT_URL = 'login'
 
 
-# Identifiants externes (TMDB, FranceConnect)
-# Ils se lisent dans l'environnement, ou dans les fichiers tmdb.env / franceconnect.env / google.env
-# (non versionnés) à la racine du projet, au format CLE=valeur.
-
-def _load_env_file(path):
-    if not path.exists():
-        return
-    for line in path.read_text(encoding='utf-8').splitlines():
-        line = line.strip()
-        if line and not line.startswith('#') and '=' in line:
-            key, value = line.split('=', 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"\''))
-
-
-_load_env_file(BASE_DIR / 'tmdb.env')
-_load_env_file(BASE_DIR / 'franceconnect.env')
-_load_env_file(BASE_DIR / 'google.env')
-
 # TMDB (https://developer.themoviedb.org/docs/getting-started)
 
-TMDB_API_TOKEN = os.environ.get('TMDB_API_TOKEN', '')
-TMDB_API_KEY = os.environ.get('TMDB_API_KEY', '')
-TMDB_LANGUAGE = os.environ.get('TMDB_LANGUAGE', 'fr-FR')
-TMDB_REGION = os.environ.get('TMDB_REGION', 'FR')
+TMDB_API_TOKEN = env('TMDB_API_TOKEN', default='')
+TMDB_API_KEY = env('TMDB_API_KEY', default='')
+TMDB_LANGUAGE = env('TMDB_LANGUAGE', default='fr-FR')
+TMDB_REGION = env('TMDB_REGION', default='FR')
+# URL de base de l'API : paramétrable pour simuler une panne (hôte inexistant) ou passer par un proxy.
+TMDB_BASE_URL = env('TMDB_BASE_URL', default='https://api.themoviedb.org/3')
+# Timeout de chaque appel (connexion et lecture), et budget total d'une opération multi-pages :
+# tous deux bien en dessous du timeout de gunicorn (30 s).
+TMDB_TIMEOUT = env.float('TMDB_TIMEOUT', default=3)
+TMDB_TOTAL_TIMEOUT = env.float('TMDB_TOTAL_TIMEOUT', default=8)
+# Après une panne de TMDB, plus aucun appel pendant ce délai (secondes) ; 0 désactive le disjoncteur.
+TMDB_CIRCUIT_COOLDOWN = env.int('TMDB_CIRCUIT_COOLDOWN', default=30)
+# Durée de vie des réponses TMDB en cache (secondes) ; 0 désactive le cache TMDB.
+TMDB_CACHE_TTL = env.int('TMDB_CACHE_TTL', default=300)
+
+# Cache partagé par toutes les instances : Redis (https://django-redis.readthedocs.io/).
+# Sans REDIS_URL (développement local), cache en mémoire du processus.
+REDIS_URL = env('REDIS_URL', default='')
+if REDIS_URL:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django_redis.cache.RedisCache',
+            'LOCATION': REDIS_URL,
+            'OPTIONS': {
+                # Redis en panne = cache vide, pas une erreur 500 : l'application continue en
+                # appelant TMDB directement (mais lentement si le nom d'hôte ne se résout plus).
+                'IGNORE_EXCEPTIONS': True,
+                'SOCKET_CONNECT_TIMEOUT': 1,
+                'SOCKET_TIMEOUT': 1,
+            },
+        }
+    }
+    DJANGO_REDIS_LOG_IGNORED_EXCEPTIONS = True
+else:
+    CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/3.2/ref/settings/#default-auto-field
@@ -164,28 +227,27 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # FranceConnect v2 - bac à sable, via mozilla-django-oidc
 # https://docs.partenaires.franceconnect.gouv.fr/fs/fs-integration/env-sandbox-fc/
 # https://mozilla-django-oidc.readthedocs.io/
-# Clés de test par défaut : celles de l'exemple officiel
-# https://github.com/france-connect/service-provider-example
-# Les URLs de retour déclarées pour ces clés sont http://localhost:8080/callback et
-# /logout-callback : lancer `python manage.py runserver localhost:8080`.
+# Les clés (FC_CLIENT_ID / FC_CLIENT_SECRET) viennent de l'environnement ; docker.env.example
+# propose les clés de test de l'exemple officiel https://github.com/france-connect/service-provider-example
+# dont les URLs de retour déclarées sont http://localhost:8080/callback et /logout-callback.
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
     'franceconnect.auth.FranceConnectBackend',
     'google_auth.auth.GoogleBackend',
 ]
 
-FC_BASE_URL = os.environ.get('FC_BASE_URL', 'https://fcp-low.sbx.dev-franceconnect.fr/api/v2')
+FC_BASE_URL = env('FC_BASE_URL', default='https://fcp-low.sbx.dev-franceconnect.fr/api/v2')
 
-OIDC_RP_CLIENT_ID = os.environ.get('FC_CLIENT_ID', '211286433e39cce01db448d80181bdfd005554b19cd51b3fe7943f6b3b86ab6e')
-OIDC_RP_CLIENT_SECRET = os.environ.get('FC_CLIENT_SECRET', '2791a731e6a59f56b6b4dd0d08c9b1f593b5f3658b9fd731cb24248e2669af4b')
+OIDC_RP_CLIENT_ID = env('FC_CLIENT_ID', default='')
+OIDC_RP_CLIENT_SECRET = env('FC_CLIENT_SECRET', default='')
 OIDC_OP_AUTHORIZATION_ENDPOINT = f'{FC_BASE_URL}/authorize'
 OIDC_OP_TOKEN_ENDPOINT = f'{FC_BASE_URL}/token'
 OIDC_OP_USER_ENDPOINT = f'{FC_BASE_URL}/userinfo'
 OIDC_OP_JWKS_ENDPOINT = f'{FC_BASE_URL}/jwks'
 # Valeur initiale : FranceConnectBackend prend l'algorithme annoncé par le jeton (ES256/RS256/HS256).
 OIDC_RP_SIGN_ALGO = 'ES256'
-OIDC_RP_SCOPES = os.environ.get('FC_SCOPES', 'openid given_name family_name preferred_username email')
-OIDC_AUTH_REQUEST_EXTRA_PARAMS = {'acr_values': os.environ.get('FC_ACR_VALUES', 'eidas1')}
+OIDC_RP_SCOPES = env('FC_SCOPES', default='openid given_name family_name preferred_username email')
+OIDC_AUTH_REQUEST_EXTRA_PARAMS = {'acr_values': env('FC_ACR_VALUES', default='eidas1')}
 OIDC_AUTHENTICATION_CALLBACK_URL = 'fc_callback'
 OIDC_CALLBACK_CLASS = 'franceconnect.views.FranceConnectCallbackView'
 OIDC_STORE_ID_TOKEN = True  # id_token_hint pour la déconnexion FranceConnect
@@ -200,8 +262,8 @@ LOGIN_REDIRECT_URL_FAILURE = '/accounts/login/'
 # avec l'URI de redirection autorisée http://localhost:8080/google/callback/
 # Ces réglages sont propres à Google : les OIDC_* globaux ci-dessus restent ceux de FranceConnect.
 GOOGLE_OIDC = {
-    'OIDC_RP_CLIENT_ID': os.environ.get('GOOGLE_CLIENT_ID', ''),
-    'OIDC_RP_CLIENT_SECRET': os.environ.get('GOOGLE_CLIENT_SECRET', ''),
+    'OIDC_RP_CLIENT_ID': env('GOOGLE_CLIENT_ID', default=''),
+    'OIDC_RP_CLIENT_SECRET': env('GOOGLE_CLIENT_SECRET', default=''),
     'OIDC_OP_AUTHORIZATION_ENDPOINT': 'https://accounts.google.com/o/oauth2/v2/auth',
     'OIDC_OP_TOKEN_ENDPOINT': 'https://oauth2.googleapis.com/token',
     'OIDC_OP_USER_ENDPOINT': 'https://openidconnect.googleapis.com/v1/userinfo',

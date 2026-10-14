@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
@@ -9,7 +10,7 @@ from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView
 
 from .forms import TaskForm
-from .tmdb import GENRE_ACTION_ADVENTURE, PROVIDERS, TMDBClient, TMDBError
+from .tmdb import GENRE_ACTION_ADVENTURE, PROVIDERS, TMDBClient, TMDBError, TMDBUnavailable
 
 # Listes de séries consultables (page "Explorer" et API JSON).
 CATEGORIES = {
@@ -150,6 +151,11 @@ def apiSeries(request, category):
 	cat = _get_category(category)
 	try:
 		shows = cat['fetch'](TMDBClient())
+	except TMDBUnavailable as e:
+		# Panne temporaire du fournisseur : 503, et le client peut réessayer plus tard.
+		response = JsonResponse({'error': str(e)}, status=503)
+		response['Retry-After'] = settings.TMDB_CIRCUIT_COOLDOWN or 30
+		return response
 	except TMDBError as e:
 		return JsonResponse({'error': str(e)}, status=502)
 	return JsonResponse({'category': cat['label'], 'count': len(shows), 'results': shows})

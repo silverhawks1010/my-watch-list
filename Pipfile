@@ -4,10 +4,15 @@ verify_ssl = true
 name = "pypi"
 
 [packages]
-django = '==6'
+django = "==6.1.1"
+django-environ = "*"
 mozilla-django-oidc = "*"
+psycopg = {extras = ["binary"], version = "*"}
+gunicorn = "*"
+django-redis = "*"
 
 [dev-packages]
+locust = "*"
 
 [requires]
 python_version = "3.13"

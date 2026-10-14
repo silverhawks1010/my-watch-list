@@ -1,0 +1,5 @@
+app-3  | 2026-10-14 11:00:31,588 WARNING rid=71629bb41560d2b3f1a7d38b8723ceea tasks.tmdb: TMDB call /discover/tv page=1 -> injoignable : timed out (3014 ms)
+app-3  | 2026-10-14 11:00:31,590 ERROR rid=71629bb41560d2b3f1a7d38b8723ceea tasks.tmdb: TMDB indisponible (injoignable : timed out) : disjoncteur ouvert, aucun appel à TMDB pendant 30 s
+app-3  | 2026-10-14 11:00:31,593 ERROR rid=71629bb41560d2b3f1a7d38b8723ceea django.request: Service Unavailable: /api/series/action-adventure/
+app-3  | rid=71629bb41560d2b3f1a7d38b8723ceea "GET /api/series/action-adventure/ HTTP/1.1" 503 189 3025ms
+web-1  | rid=71629bb41560d2b3f1a7d38b8723ceea 172.20.0.1 "GET /api/series/action-adventure/ HTTP/1.1" 503 189 rt=3.026 upstream=172.20.0.4:8000 urt=3.027 ua="curl/8.12.1"

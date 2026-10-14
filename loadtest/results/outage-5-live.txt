@@ -1,0 +1,15 @@
+=== 10:51:02 coupure de TMDB Ã  chaud
+TMDB down sur 3 instance(s)
+POST « Ajouter 10 séries Netflix » 200    3470 ms  rid=85e204e3c402  error : « TMDB est momentanément indisponible : impossible de récupérer des séries pour l'instant. Ta watchlist reste accessible, réessaie dans quelques minutes. »
+ajout : message, pas de 500   : OK (error)
+ajout : réponse en moins de 10 s : OK (3.5 s)
+=== 10:51:09 TMDB revient (aucune autre action)
+TMDB up sur 3 instance(s)
+10:51:16  POST « Ajouter 10 séries Netflix » 200     289 ms  error : « TMDB est momentanément indisponible : impossible de récupér
+10:51:23  POST « Ajouter 10 séries Netflix » 200     445 ms  error : « TMDB est momentanément indisponible : impossible de récupér
+10:51:30  POST « Ajouter 10 séries Netflix » 200     311 ms  error : « TMDB est momentanément indisponible : impossible de récupér
+10:51:36  POST « Ajouter 10 séries Netflix » 200     321 ms  error : « TMDB est momentanément indisponible : impossible de récupér
+10:51:43  POST « Ajouter 10 séries Netflix » 200     598 ms  success : « 10 séries Netflix ajoutées à la watchlist. »
+10:51:50  POST « Ajouter 10 séries Netflix » 200     400 ms  success : « 10 séries Netflix ajoutées à la watchlist. »
+10:51:57  POST « Ajouter 10 séries Netflix » 200     327 ms  success : « 10 séries Netflix ajoutées à la watchlist. »
+10:52:04  POST « Ajouter 10 séries Netflix » 200     321 ms  success : « 10 séries Netflix ajoutées à la watchlist. »

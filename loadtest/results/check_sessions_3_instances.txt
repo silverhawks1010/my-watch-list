@@ -1,0 +1,13 @@
+login        -> 172.20.0.6:8000  (http://127.0.0.1:8080/)
+GET  /       -> 172.20.0.3:8000                        connecté
+POST toggle  -> 172.20.0.6:8000 puis 172.20.0.5:8000   connecté
+GET  /       -> 172.20.0.3:8000                        connecté
+POST toggle  -> 172.20.0.6:8000 puis 172.20.0.5:8000   connecté
+GET  /       -> 172.20.0.3:8000                        connecté
+POST toggle  -> 172.20.0.6:8000 puis 172.20.0.5:8000   connecté
+GET  /       -> 172.20.0.3:8000                        connecté
+POST toggle  -> 172.20.0.6:8000 puis 172.20.0.5:8000   connecté
+GET  /       -> 172.20.0.3:8000                        connecté
+
+3 instance(s) sollicitée(s) : {'172.20.0.3:8000': 5, '172.20.0.6:8000': 4, '172.20.0.5:8000': 4}
+Session conservée sur toutes les requêtes.

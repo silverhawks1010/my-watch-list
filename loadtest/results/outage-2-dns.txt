@@ -1,0 +1,16 @@
+GET / (consulter la watchlist)     200     292 ms  rid=0a76c13bf8d5  
+POST « Ajouter 10 séries Netflix » 200     472 ms  rid=f952f8ba9b43  error : « TMDB est momentanément indisponible : impossible de récupérer des séries pour l'instant. Ta watchlist reste accessible, réessaie dans quelques minutes. »
+GET /api/series/top-apple-tv/      503     217 ms  rid=82829b51a4dd  
+                                   JSON : TMDB est momentanément indisponible : impossible de récupérer des séries pour l'instant. Ta watchlist reste accessible, réessaie dans quelques minutes.  (Retry-After: 30)
+
+watchlist consultable         : OK
+ajout : message, pas de 500   : OK (error)
+ajout : réponse en moins de 10 s : OK (0.5 s)
+GET / (consulter la watchlist)     200     229 ms  rid=4ec4d1b5276a  
+POST « Ajouter 10 séries Netflix » 200     460 ms  rid=6be171858379  error : « TMDB est momentanément indisponible : impossible de récupérer des séries pour l'instant. Ta watchlist reste accessible, réessaie dans quelques minutes. »
+GET /api/series/top-apple-tv/      503     233 ms  rid=56f606592ac6  
+                                   JSON : TMDB est momentanément indisponible : impossible de récupérer des séries pour l'instant. Ta watchlist reste accessible, réessaie dans quelques minutes.  (Retry-After: 30)
+
+watchlist consultable         : OK
+ajout : message, pas de 500   : OK (error)
+ajout : réponse en moins de 10 s : OK (0.5 s)

@@ -1,0 +1,73 @@
+# My Watch List : nginx -> gunicorn (N instances) -> PostgreSQL + Redis (cache TMDB)
+#   cp docker.env.example docker.env   (puis renseigner les secrets)
+#   docker compose up -d --build                 # 1 instance de l'app
+#   docker compose up -d --build --scale app=3   # 3 instances derrière nginx
+# Site : http://localhost:8080
+
+services:
+  db:
+    image: postgres:17-alpine
+    # Logs exploitables : horodatage, PID, utilisateur@base ; requêtes de plus de 200 ms et
+    # attentes de verrou (les goulots côté base).
+    command:
+      - postgres
+      - -c
+      - "log_line_prefix=%m [%p] %q%u@%d "
+      - -c
+      - log_min_duration_statement=200
+      - -c
+      - log_lock_waits=on
+    env_file: docker.env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  cache:
+    image: redis:8-alpine
+    # Cache pur : pas de persistance sur disque, et éviction LRU une fois la mémoire pleine.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      target: app
+    env_file: docker.env
+    environment:
+      REDIS_URL: redis://cache:6379/0
+      # Surchargeable au lancement : TMDB_CACHE_TTL=0 docker compose up -d (cache TMDB désactivé)
+      TMDB_CACHE_TTL: ${TMDB_CACHE_TTL:-300}
+      # Simuler une panne de TMDB : TMDB_BASE_URL=https://tmdb.invalid/3 docker compose up -d
+      TMDB_BASE_URL: ${TMDB_BASE_URL:-https://api.themoviedb.org/3}
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    # Pas de port publié : seul nginx joint les instances, ce qui permet --scale app=N.
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      target: web
+    ports:
+      - "8080:80"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  pgdata:

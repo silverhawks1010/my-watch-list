@@ -1,0 +1,7 @@
+GET / (consulter la watchlist)     200     219 ms  rid=7ba657cb47c6  
+POST « Ajouter 10 séries Netflix » 200     608 ms  rid=3bacf7319662  success : « 10 séries Netflix ajoutées à la watchlist. »
+GET /api/series/top-apple-tv/      200     357 ms  rid=1b1c3de1737f  
+
+watchlist consultable         : OK
+ajout : message, pas de 500   : OK (success)
+ajout : réponse en moins de 10 s : OK (0.6 s)

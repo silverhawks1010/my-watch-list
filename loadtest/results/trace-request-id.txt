@@ -1,0 +1,8 @@
+web-1  | rid=3bacf73196627561a61b24a8cf7fffd6 172.20.0.1 "POST /watchlist/add/netflix/ HTTP/1.1" 302 0 rt=0.384 upstream=172.20.0.6:8000 urt=0.383 ua="python-requests/2.34.2"
+app-1  | 2026-10-14 10:48:10,035 INFO rid=3bacf73196627561a61b24a8cf7fffd6 tasks.tmdb: TMDB call /discover/tv page=1 -> 200 (41 ms)
+app-1  | 2026-10-14 10:48:10,060 INFO rid=3bacf73196627561a61b24a8cf7fffd6 tasks.tmdb: TMDB call /discover/tv page=2 -> 200 (23 ms)
+app-1  | 2026-10-14 10:48:10,086 INFO rid=3bacf73196627561a61b24a8cf7fffd6 tasks.tmdb: TMDB call /discover/tv page=3 -> 200 (23 ms)
+app-1  | 2026-10-14 10:48:10,109 INFO rid=3bacf73196627561a61b24a8cf7fffd6 tasks.tmdb: TMDB call /discover/tv page=4 -> 200 (22 ms)
+app-1  | 2026-10-14 10:48:10,131 INFO rid=3bacf73196627561a61b24a8cf7fffd6 tasks.tmdb: TMDB call /discover/tv page=5 -> 200 (21 ms)
+app-1  | 2026-10-14 10:48:10,154 INFO rid=3bacf73196627561a61b24a8cf7fffd6 tasks.tmdb: TMDB call /discover/tv page=6 -> 200 (21 ms)
+app-1  | rid=3bacf73196627561a61b24a8cf7fffd6 "POST /watchlist/add/netflix/ HTTP/1.1" 302 0 382ms

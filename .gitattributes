@@ -1,0 +1,3 @@
+# Scripts exécutés dans les conteneurs Linux : toujours en LF.
+*.sh text eol=lf
+docker/* text eol=lf

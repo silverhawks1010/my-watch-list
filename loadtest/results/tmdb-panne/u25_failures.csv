@@ -1,0 +1,4 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,POST /watchlist/add/amazon-prime/,"CatchResponseError('TMDB est momentanément indisponible : impossible de récupérer des séries pour l&#x27;instant. Ta watchlist reste accessible, réessaie dans quelques minutes.')",84,2026-10-14T08:58:40Z,2026-10-14T09:00:00Z
+POST,POST /watchlist/add/apple-tv/,"CatchResponseError('TMDB est momentanément indisponible : impossible de récupérer des séries pour l&#x27;instant. Ta watchlist reste accessible, réessaie dans quelques minutes.')",59,2026-10-14T08:58:41Z,2026-10-14T09:00:00Z
+POST,POST /watchlist/add/netflix/,"CatchResponseError('TMDB est momentanément indisponible : impossible de récupérer des séries pour l&#x27;instant. Ta watchlist reste accessible, réessaie dans quelques minutes.')",59,2026-10-14T08:58:41Z,2026-10-14T09:00:01Z

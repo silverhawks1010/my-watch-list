@@ -1,15 +1,18 @@
 import json
 from datetime import date
 from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError, URLError
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from tasks.forms import TaskForm
 from tasks.models import Task
-from tasks.tmdb import TMDBClient, TMDBError, normalize_show
+from tasks.tmdb import CIRCUIT_KEY, PROBE_KEY, TMDBClient, TMDBError, TMDBUnavailable, normalize_show
+from todo.request_id import RequestIdFilter, get_request_id
 
 
 class LoggedInTestCase(TestCase):
@@ -68,8 +71,9 @@ class TaskFormTest(LoggedInTestCase):
         self.assertIn("title", form.errors)
 
 
+@override_settings(TMDB_CACHE_TTL=0)
 class TMDBClientTest(TestCase):
-    """Tests du connecteur TMDB (appels HTTP simulés)"""
+    """Tests du connecteur TMDB (appels HTTP simulés, cache désactivé)"""
 
     def _response(self, payload):
         response = MagicMock()
@@ -125,6 +129,225 @@ class TMDBClientTest(TestCase):
     def test_unknown_provider(self):
         with self.assertRaises(TMDBError):
             TMDBClient(token="tok").popular_on("disney")
+
+
+@override_settings(TMDB_CACHE_TTL=60, TMDB_CIRCUIT_COOLDOWN=0)
+class TMDBCacheTest(TestCase):
+    """Les réponses TMDB sont mises en cache par requête, partagées entre utilisateurs."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def _response(self, ids, total_pages=1):
+        return TMDBClientTest._response(self, {"total_pages": total_pages, "results": [{"id": i} for i in ids]})
+
+    @patch("tasks.tmdb.urlopen")
+    def test_same_request_hits_tmdb_once(self, urlopen):
+        urlopen.side_effect = lambda *a, **kw: self._response(range(20))
+
+        first = TMDBClient(token="tok").popular_on("netflix")
+        second = TMDBClient(token="tok").popular_on("netflix")
+
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertEqual(first, second)
+
+    @patch("tasks.tmdb.urlopen")
+    def test_cache_is_per_request_not_per_user(self, urlopen):
+        """Deux utilisateurs aux watchlists différentes partagent la page en cache."""
+        urlopen.side_effect = lambda *a, **kw: self._response(range(20))
+
+        alice = TMDBClient(token="tok").popular_on("netflix", exclude_ids=[])
+        bob = TMDBClient(token="tok").popular_on("netflix", exclude_ids=range(5))
+
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertEqual([s["tmdb_id"] for s in alice], list(range(10)))
+        self.assertEqual([s["tmdb_id"] for s in bob], list(range(5, 15)))
+
+    @patch("tasks.tmdb.urlopen", side_effect=lambda *a, **kw: fake_tmdb_urlopen(*a, **kw))
+    def test_platforms_and_pages_are_cached_separately(self, urlopen):
+
+        TMDBClient(token="tok").popular_on("netflix")
+        TMDBClient(token="tok").popular_on("apple-tv")
+        TMDBClient(token="tok").popular_on("netflix", exclude_ids=range(20))  # page 2
+
+        self.assertEqual(urlopen.call_count, 3)
+
+    @patch("tasks.tmdb.urlopen")
+    def test_errors_are_not_cached(self, urlopen):
+        urlopen.side_effect = HTTPError("https://api.themoviedb.org", 429, "Too Many Requests", {}, None)
+        with self.assertRaises(TMDBError):
+            TMDBClient(token="tok").popular_on("netflix")
+
+        urlopen.side_effect = lambda *a, **kw: self._response(range(20))
+        self.assertEqual(len(TMDBClient(token="tok").popular_on("netflix")), 10)
+        self.assertEqual(urlopen.call_count, 2)
+
+
+def tmdb_ok(*args, **kwargs):
+    return fake_tmdb_urlopen(*args, **kwargs)
+
+
+@override_settings(TMDB_CACHE_TTL=0, TMDB_CIRCUIT_COOLDOWN=30)
+class TMDBResilienceTest(TestCase):
+    """TMDB en panne : erreur claire et rapide, disjoncteur, rétablissement automatique."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    @patch("tasks.tmdb.urlopen", side_effect=URLError("Name or service not known"))
+    def test_unreachable_raises_clear_error_and_opens_circuit(self, urlopen):
+        with self.assertRaises(TMDBUnavailable) as ctx:
+            TMDBClient(token="tok").popular_on("netflix")
+
+        self.assertIn("momentanément indisponible", str(ctx.exception))
+        self.assertIsNotNone(cache.get(CIRCUIT_KEY))
+
+    @patch("tasks.tmdb.urlopen", side_effect=TimeoutError("timed out"))
+    def test_timeout_is_unavailable(self, urlopen):
+        with self.assertRaises(TMDBUnavailable):
+            TMDBClient(token="tok").popular_on("netflix")
+
+    @patch("tasks.tmdb.urlopen")
+    def test_open_circuit_skips_tmdb_then_recovers(self, urlopen):
+        urlopen.side_effect = URLError("down")
+        with self.assertRaises(TMDBUnavailable):
+            TMDBClient(token="tok").popular_on("netflix")
+
+        # Disjoncteur ouvert : TMDB n'est plus appelé du tout.
+        with self.assertRaises(TMDBUnavailable):
+            TMDBClient(token="tok").popular_on("apple-tv")
+        self.assertEqual(urlopen.call_count, 1)
+
+        # Fin du délai (expiration de la clé) et TMDB revenu : ça remarche tout seul.
+        cache.delete(CIRCUIT_KEY)
+        urlopen.side_effect = tmdb_ok
+        self.assertEqual(len(TMDBClient(token="tok").popular_on("netflix")), 10)
+
+    @patch("tasks.tmdb.urlopen")
+    def test_half_open_lets_a_single_request_probe_tmdb(self, urlopen):
+        urlopen.side_effect = URLError("down")
+        with self.assertRaises(TMDBUnavailable):
+            TMDBClient(token="tok").popular_on("netflix")
+        cache.delete(CIRCUIT_KEY)  # fin du délai : semi-ouvert
+
+        # Une autre requête est déjà en train de tester TMDB : celle-ci échoue sans appeler TMDB.
+        cache.add(PROBE_KEY, 1, 5)
+        with self.assertRaises(TMDBUnavailable):
+            TMDBClient(token="tok").popular_on("netflix")
+        self.assertEqual(urlopen.call_count, 1)
+
+        # La sonde a fini (clé expirée) : la requête suivante teste TMDB, revenu, et referme le disjoncteur.
+        cache.delete(PROBE_KEY)
+        urlopen.side_effect = tmdb_ok
+        with self.assertLogs("tasks.tmdb", "INFO") as logs:
+            TMDBClient(token="tok").popular_on("netflix")
+            TMDBClient(token="tok").popular_on("apple-tv")
+        self.assertIn("disjoncteur refermé", " ".join(logs.output))
+        self.assertEqual(urlopen.call_count, 3)
+
+    @patch("tasks.tmdb.urlopen")
+    def test_rate_limit_and_server_errors_open_circuit(self, urlopen):
+        for code in (429, 503):
+            cache.clear()
+            urlopen.side_effect = HTTPError("https://api.themoviedb.org", code, "err", {}, None)
+            with self.assertRaises(TMDBUnavailable):
+                TMDBClient(token="tok").popular_on("netflix")
+            self.assertIsNotNone(cache.get(CIRCUIT_KEY))
+
+    @patch("tasks.tmdb.urlopen", side_effect=HTTPError("https://api.themoviedb.org", 401, "err", {}, None))
+    def test_client_error_does_not_open_circuit(self, urlopen):
+        with self.assertRaises(TMDBError) as ctx:
+            TMDBClient(token="tok").popular_on("netflix")
+
+        self.assertNotIsInstance(ctx.exception, TMDBUnavailable)
+        self.assertIsNone(cache.get(CIRCUIT_KEY))
+
+    @override_settings(TMDB_BASE_URL="https://tmdb.example.test/3/")
+    @patch("tasks.tmdb.urlopen", side_effect=tmdb_ok)
+    def test_base_url_is_configurable(self, urlopen):
+        TMDBClient(token="tok").popular_on("netflix")
+        self.assertTrue(urlopen.call_args.args[0].full_url.startswith("https://tmdb.example.test/3/discover/tv?"))
+
+    @override_settings(TMDB_TIMEOUT=2)
+    @patch("tasks.tmdb.urlopen", side_effect=tmdb_ok)
+    def test_every_call_has_a_timeout(self, urlopen):
+        TMDBClient(token="tok").popular_on("netflix")
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 2)
+
+    @override_settings(TMDB_TOTAL_TIMEOUT=0)
+    @patch("tasks.tmdb.urlopen", side_effect=tmdb_ok)
+    def test_total_budget_exceeded(self, urlopen):
+        with self.assertRaises(TMDBUnavailable):
+            TMDBClient(token="tok").popular_on("netflix")
+        urlopen.assert_not_called()
+
+    @override_settings(TMDB_CACHE_TTL=60)
+    @patch("tasks.tmdb.urlopen", side_effect=tmdb_ok)
+    def test_cached_pages_still_served_while_tmdb_is_down(self, urlopen):
+        TMDBClient(token="tok").popular_on("netflix")
+        urlopen.side_effect = URLError("down")
+
+        self.assertEqual(len(TMDBClient(token="tok").popular_on("netflix")), 10)
+
+
+@override_settings(TMDB_API_TOKEN="tok", TMDB_CACHE_TTL=0, TMDB_CIRCUIT_COOLDOWN=30)
+@patch("tasks.tmdb.urlopen", side_effect=URLError("Name or service not known"))
+class TMDBOutageViewsTest(LoggedInTestCase):
+    """TMDB en panne : l'application reste utilisable."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.add(title="Série déjà là")
+
+    def test_watchlist_still_works(self, urlopen):
+        response = self.client.get(reverse("list"))
+        self.assertContains(response, "Série déjà là")
+        urlopen.assert_not_called()
+
+    def test_add_button_shows_clear_message(self, urlopen):
+        response = self.client.post(reverse("add_from_provider", args=["netflix"]), follow=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "momentanément indisponible")
+        self.assertContains(response, "Série déjà là")
+        self.assertEqual(Task.objects.count(), 1)
+
+    def test_api_returns_503_with_retry_after(self, urlopen):
+        response = self.client.get(reverse("api_series", args=["top-netflix"]))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response["Retry-After"], "30")
+        self.assertIn("indisponible", response.json()["error"])
+
+
+class RequestIdTest(LoggedInTestCase):
+    """L'identifiant de requête de nginx (X-Request-ID) se retrouve dans les logs de l'app."""
+
+    @override_settings(TMDB_API_TOKEN="tok", TMDB_CACHE_TTL=0)
+    @patch("tasks.tmdb.urlopen", side_effect=lambda *a, **kw: fake_tmdb_urlopen(*a, **kw))
+    def test_request_id_from_nginx_is_logged_and_returned(self, urlopen):
+        filter_ = RequestIdFilter()
+        seen = []
+        with patch("tasks.tmdb.logger.info", side_effect=lambda *args: seen.append(get_request_id())):
+            response = self.client.post(
+                reverse("add_from_provider", args=["netflix"]), headers={"X-Request-ID": "abc123"}
+            )
+
+        self.assertEqual(response["X-Request-ID"], "abc123")
+        self.assertTrue(seen)
+        self.assertEqual(set(seen), {"abc123"})
+        # Hors requête, plus d'identifiant.
+        record = MagicMock()
+        filter_.filter(record)
+        self.assertEqual(record.request_id, "-")
+
+    def test_invalid_request_id_is_replaced(self):
+        response = self.client.get(reverse("list"), headers={"X-Request-ID": "x y injecté"})
+        self.assertRegex(response["X-Request-ID"], r"^[0-9a-f]{32}$")
 
 
 class TaskViewsTest(LoggedInTestCase):
@@ -274,7 +497,7 @@ def fake_tmdb_urlopen(request, timeout=None):
     return response
 
 
-@override_settings(TMDB_API_TOKEN="tok")
+@override_settings(TMDB_API_TOKEN="tok", TMDB_CACHE_TTL=0)
 @patch("tasks.tmdb.urlopen", side_effect=fake_tmdb_urlopen)
 class DuplicatesTest(LoggedInTestCase):
     """Une même série (même ID TMDB) ne doit jamais être créée deux fois."""

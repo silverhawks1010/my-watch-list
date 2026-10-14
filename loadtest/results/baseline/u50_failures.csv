@@ -1,0 +1,7 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_035 (500)'),1,2026-10-14T07:27:04Z,2026-10-14T07:27:04Z
+GET,GET / (watchlist),CatchResponseError('session perdue (200)'),3,2026-10-14T07:27:04Z,2026-10-14T07:27:04Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_030 (500)'),1,2026-10-14T07:27:04Z,2026-10-14T07:27:04Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_047 (500)'),1,2026-10-14T07:27:04Z,2026-10-14T07:27:04Z
+POST,POST / (ajout manuel),CatchResponseError('HTTP 500'),1,2026-10-14T07:27:04Z,2026-10-14T07:27:04Z
+POST,POST /delete_task/[id]/,CatchResponseError('HTTP 500'),1,2026-10-14T07:27:04Z,2026-10-14T07:27:04Z

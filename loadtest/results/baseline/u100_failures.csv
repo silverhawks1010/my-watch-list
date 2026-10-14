@@ -1,0 +1,12 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,POST /accounts/logout/,HTTPError('403 Client Error: Forbidden for url: POST /accounts/logout/'),1,2026-10-14T07:30:12Z,2026-10-14T07:30:12Z
+GET,GET / (watchlist),CatchResponseError('session perdue (200)'),7,2026-10-14T07:30:12Z,2026-10-14T07:30:17Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_102 (403)'),1,2026-10-14T07:30:16Z,2026-10-14T07:30:16Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_101 (403)'),1,2026-10-14T07:30:16Z,2026-10-14T07:30:16Z
+GET,GET /accounts/login/,"ConnectionRefusedError(10061, '[WinError 10061] Aucune connexion n’a pu être établie car l’ordinateur cible l’a expressément refusée.')",25,2026-10-14T07:30:03Z,2026-10-14T07:30:11Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_089 (403)'),1,2026-10-14T07:30:15Z,2026-10-14T07:30:15Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_068 (403)'),1,2026-10-14T07:30:12Z,2026-10-14T07:30:12Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_098 (403)'),1,2026-10-14T07:30:16Z,2026-10-14T07:30:16Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_066 (403)'),1,2026-10-14T07:30:12Z,2026-10-14T07:30:12Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_067 (403)'),1,2026-10-14T07:30:12Z,2026-10-14T07:30:12Z
+POST,POST /accounts/login/,CatchResponseError('login refusé pour loadtest_091 (403)'),1,2026-10-14T07:30:17Z,2026-10-14T07:30:17Z

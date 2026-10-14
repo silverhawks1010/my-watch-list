@@ -13,3 +13,8 @@ db.sqlite3
 tmdb.env
 franceconnect.env
 google.env
+django.env
+docker.env
+
+# collectstatic
+staticfiles/
