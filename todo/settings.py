@@ -150,3 +150,22 @@ TMDB_REGION = os.environ.get('TMDB_REGION', 'FR')
 # https://docs.djangoproject.com/en/3.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+
+# Serveur MCP : nom et instructions envoyés au client à la connexion (et renvoyés par l'outil
+# get_server_instructions). C'est, avec les descriptions des outils, la seule documentation
+# que lit le modèle.
+DJANGO_MCP_GLOBAL_SERVER_CONFIG = {
+    'name': 'watchlist',
+    'instructions': (
+        "Gère la watchlist de séries de l'utilisateur (une seule watchlist, la même que l'interface web). "
+        "Deux identifiants à ne jamais confondre : tmdb_id identifie une série dans le catalogue TMDB "
+        "(renvoyé par search_tmdb_series) ; watchlist_id identifie une entrée de la watchlist "
+        "(renvoyé par list_watchlist). "
+        "Pour ajouter une série : search_tmdb_series, puis add_series_to_watchlist avec le tmdb_id choisi. "
+        "Si la demande est vague ou si plusieurs séries correspondent, présente les candidats à "
+        "l'utilisateur et demande-lui de choisir plutôt que de deviner. "
+        "Les suppressions sont définitives : avant de retirer plusieurs séries (par exemple « supprime "
+        "tout »), liste-les et demande une confirmation explicite."
+    ),
+}

@@ -31,6 +31,10 @@ class TMDBError(Exception):
     """Erreur de configuration ou de communication avec TMDB."""
 
 
+class TMDBNotFound(TMDBError):
+    """La ressource demandée n'existe pas sur TMDB (404)."""
+
+
 def _parse_date(value):
     try:
         return date.fromisoformat(value) if value else None
@@ -75,6 +79,8 @@ class TMDBClient:
             with urlopen(Request(url, headers=headers), timeout=self.timeout) as response:
                 return json.load(response)
         except HTTPError as e:
+            if e.code == 404:
+                raise TMDBNotFound(f"TMDB a répondu 404 sur {path}") from e
             raise TMDBError(f"TMDB a répondu {e.code} sur {path}") from e
         except URLError as e:
             raise TMDBError(f"TMDB injoignable : {e.reason}") from e
@@ -125,6 +131,10 @@ class TMDBClient:
         return normalize_show(self._get(f"/tv/{int(tmdb_id)}"))
 
     def search_tv(self, query, count=10):
-        """Les `count` séries dont le titre correspond le mieux à `query` (une seule requête)."""
+        """Les `count` séries dont le titre correspond le mieux à `query` (une seule requête).
+
+        Renvoie les résultats bruts de TMDB : l'appelant choisit les champs utiles
+        (nombre de votes, popularité… qui ne vont pas dans la watchlist).
+        """
         data = self._get("/search/tv", {"query": query, "include_adult": "false", "page": 1})
-        return [normalize_show(show) for show in data.get("results", [])[:count]]
+        return data.get("results", [])[:count]

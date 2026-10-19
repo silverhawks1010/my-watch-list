@@ -1,10 +1,11 @@
-"""Démo « ajoute Severance à ma watchlist » via MCP Inspector (CLI) : search_series puis add_series.
+"""Démo « ajoute Severance à ma watchlist » via MCP Inspector (CLI) : search_tmdb_series puis
+add_series_to_watchlist.
 
 Usage (serveur lancé : python manage.py runserver) :
     python scripts/demo_search_add.py "Severance" [http://127.0.0.1:8000/mcp]
 
-Les arguments sont passés à l'Inspector sans shell intermédiaire : le résumé TMDB peut
-contenir des retours à la ligne, des apostrophes, et poster_path commence par « / ».
+Les arguments sont passés à l'Inspector sans shell intermédiaire : le titre peut contenir
+des espaces ou des apostrophes.
 """
 import json
 import shutil
@@ -28,12 +29,14 @@ def call_tool(name, **arguments):
 	return [json.loads(c['text']) for c in result['content']]
 
 
-results = call_tool('search_series', query=QUERY)
-print(f'1. search_series({QUERY!r}) : {len(results)} résultat(s)')
+search = call_tool('search_tmdb_series', title=QUERY)[0]
+results = search['results']
+print(f'1. search_tmdb_series({QUERY!r}) : {len(results)} résultat(s)')
 for r in results[:3]:
-	print(f"   - {r['title']} ({(r['first_air_date'] or '????')[:4]}) tmdb_id={r['tmdb_id']} "
-		  f"note={r['vote_average']} déjà dans la watchlist={r['in_watchlist']}")
+	print(f"   - {r['title']} ({r['year'] or '????'}) tmdb_id={r['tmdb_id']} "
+		  f"note={r['vote_average']} ({r['vote_count']} votes) déjà dans la watchlist={r['in_watchlist']}")
+if not results:
+	raise SystemExit(search.get('hint', 'Aucun résultat.'))
 
-choice = {k: v for k, v in results[0].items() if k != 'in_watchlist' and v not in (None, '')}
-added = call_tool('add_series', **choice)[0]
-print(f"2. add_series(...) -> {added}")
+added = call_tool('add_series_to_watchlist', tmdb_id=results[0]['tmdb_id'])[0]
+print(f"2. add_series_to_watchlist({results[0]['tmdb_id']}) -> {added}")
