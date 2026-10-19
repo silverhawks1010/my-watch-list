@@ -1,0 +1,4 @@
+Django==6.1.1
+django-mcp-server==0.5.7
+# django-mcp-server 0.5.7 importe mcp.server.FastMCP, supprimé dans mcp 2.x
+mcp>=1.8,<2

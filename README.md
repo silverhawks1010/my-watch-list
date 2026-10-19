@@ -1,6 +1,8 @@
 # My Watch List
 
-Application Django de gestion de watchlist de séries, alimentée par l'API [TMDB](https://developer.themoviedb.org/docs/getting-started).
+Application Django de gestion de watchlist de séries, alimentée par l'API [TMDB](https://developer.themoviedb.org/docs/getting-started),
+et pilotable par un agent IA grâce à un serveur [MCP](https://modelcontextprotocol.io/) publié sur `/mcp`.
+Une seule watchlist, sans authentification.
 
 ## Fonctionnalités
 
@@ -21,9 +23,9 @@ La même liste est visible dans le navigateur sur `/explore/<catégorie>/`.
 ## Installation
 
 ```
-python -m venv .env
-.env\Scripts\activate
-pip install django
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
 python manage.py migrate
 ```
 
@@ -39,54 +41,47 @@ TMDB_LANGUAGE=fr-FR
 
 Puis `python manage.py runserver`.
 
-## Connexion avec FranceConnect
+## Serveur MCP
 
-La page de login propose « Se connecter avec FranceConnect » (sandbox FranceConnect v2),
-implémenté avec [mozilla-django-oidc](https://github.com/mozilla/mozilla-django-oidc) et un
-backend dédié (`franceconnect/auth.py`). À la première connexion, un compte local est créé
-automatiquement et lié à l'identifiant FranceConnect de l'usager (`sub`).
+Le paquet [django-mcp-server](https://github.com/gts360/django-mcp-server) publie un serveur MCP
+(transport Streamable HTTP) servi par Django lui-même : **http://localhost:8000/mcp**.
+Les outils sont déclarés dans `tasks/mcp.py` avec `@mcp.tool()` (la docstring devient la
+description de l'outil) et utilisent la même base que l'interface web.
 
-Les URLs de retour déclarées chez FranceConnect sont `http://localhost:8080/callback` et
-`http://localhost:8080/logout-callback`. Il faut donc lancer le serveur ainsi et naviguer sur
-**http://localhost:8080** (pas 127.0.0.1, sinon le cookie de session est perdu au retour) :
+| Outil | Rôle |
+| --- | --- |
+| `search_series(query)` | cherche des séries sur TMDB par titre (10 résultats au plus) |
+| `add_series(tmdb_id, title, first_air_date, overview, poster_path, vote_average)` | ajoute à la watchlist une série trouvée par `search_series` |
+| `list_series()` | liste les séries de la watchlist (id, titre, vue ou non), dans l'ordre de la page web |
+| `mark_series_watched(series_id)` | marque une série comme vue |
+| `delete_series(series_id)` | supprime une série de la watchlist |
 
-```
-python manage.py runserver localhost:8080
-```
+**« Ajoute Severance à ma watchlist »** = `search_series("Severance")`, puis `add_series` avec
+le résultat choisi. Les clés d'un résultat de recherche sont exactement les paramètres
+d'`add_series` : aucun identifiant à deviner, aucun second appel à TMDB. Le champ `in_watchlist`
+indique si la série y est déjà ; la date et le résumé distinguent les homonymes. Un même
+`tmdb_id` ne peut pas être ajouté deux fois. Les erreurs (série inconnue, TMDB injoignable…)
+sont renvoyées à l'agent avec un message clair.
 
-Par défaut, l'app utilise les clés de test de l'exemple officiel
-(`france-connect/service-provider-example`). Pour utiliser vos propres clés du bac à sable
-(espace partenaires FranceConnect), créez un fichier `franceconnect.env` :
-
-```
-FC_CLIENT_ID=...
-FC_CLIENT_SECRET=...
-```
-
-Les URLs de retour sont calculées depuis l'adresse du site (`<site>/callback` et
-`<site>/logout-callback`) : elles doivent être déclarées à l'identique chez FranceConnect.
-
-Comptes de test : https://github.com/france-connect/sources/blob/main/docker/volumes/fcp-low/mocks/idp/databases/citizen/base.csv
-
-## Connexion avec Google
-
-Le bouton « Se connecter avec Google » apparaît sur la page de login dès que des clés sont
-configurées. Comme pour FranceConnect, le compte est créé à la première connexion et lié à
-l'identifiant Google (`sub`), jamais à l'email.
-
-1. Sur https://console.cloud.google.com/apis/credentials : « Créer des identifiants » →
-   « ID client OAuth » → type « Application Web » (configurer l'écran de consentement si
-   demandé, en mode Test, en ajoutant votre adresse Gmail comme utilisateur test).
-2. URI de redirection autorisée : `http://localhost:8080/google/callback/`
-3. Créez un fichier `google.env` à la racine (non versionné) :
+Vérifications :
 
 ```
-GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=GOCSPX-...
+python manage.py mcp_inspect                     # outils déclarés
+python manage.py runserver
+npx @modelcontextprotocol/inspector              # Transport « Streamable HTTP », URL http://localhost:8000/mcp
+python scripts/demo_search_add.py "Severance"    # recherche puis ajout, via le CLI de MCP Inspector
 ```
+
+**Claude Code** : le fichier `.mcp.json` à la racine déclare ce serveur (`watchlist`, transport
+HTTP, `http://127.0.0.1:8000/mcp`). Avec le serveur lancé, ouvrir le projet dans Claude Code,
+approuver le serveur, puis demander par exemple « ajoute Severance à ma watchlist ».
+En ligne de commande : `claude mcp add --transport http watchlist http://127.0.0.1:8000/mcp`.
+
+`mcp` est limité à `<2` dans `requirements.txt` : django-mcp-server 0.5.7 accepte `mcp>=1.8`
+sans borne haute, mais importe `mcp.server.FastMCP`, qui n'existe plus dans la v2.
 
 ## Tests
 
 ```
-python manage.py test tasks
+python manage.py test
 ```

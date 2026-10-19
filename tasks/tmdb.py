@@ -123,3 +123,8 @@ class TMDBClient:
 
     def tv_details(self, tmdb_id):
         return normalize_show(self._get(f"/tv/{int(tmdb_id)}"))
+
+    def search_tv(self, query, count=10):
+        """Les `count` séries dont le titre correspond le mieux à `query` (une seule requête)."""
+        data = self._get("/search/tv", {"query": query, "include_adult": "false", "page": 1})
+        return [normalize_show(show) for show in data.get("results", [])[:count]]

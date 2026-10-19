@@ -5,6 +5,6 @@ from .models import Task
 
 @admin.register(Task)
 class TaskAdmin(admin.ModelAdmin):
-	list_display = ('title', 'user', 'provider', 'vote_average', 'complete', 'created')
-	list_filter = ('complete', 'provider', 'user')
+	list_display = ('title', 'provider', 'vote_average', 'complete', 'created')
+	list_filter = ('complete', 'provider')
 	search_fields = ('title',)

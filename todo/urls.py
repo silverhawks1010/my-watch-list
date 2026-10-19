@@ -18,9 +18,7 @@ from django.urls import path,include
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    # login/, logout/, password_change/… fournis par Django
-    path('accounts/', include('django.contrib.auth.urls')),
-    path('', include('franceconnect.urls')),
-    path('', include('google_auth.urls')),
+    # Endpoint MCP (Streamable HTTP) : http://localhost:8000/mcp
+    path('', include('mcp_server.urls')),
     path('', include('tasks.urls'))
 ]

@@ -39,8 +39,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'tasks.apps.TasksConfig',
-    'franceconnect.apps.FranceConnectConfig',
-    'google_auth.apps.GoogleAuthConfig',
+    # Serveur MCP (https://github.com/gts360/django-mcp-server), publié sur /mcp
+    'mcp_server',
 ]
 
 MIDDLEWARE = [
@@ -66,7 +66,6 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
-                'google_auth.context_processors.google_login',
             ],
         },
     },
@@ -125,15 +124,8 @@ USE_TZ = True
 STATIC_URL = '/static/'
 
 
-# Authentification
-LOGIN_URL = 'login'
-LOGIN_REDIRECT_URL = 'list'
-LOGOUT_REDIRECT_URL = 'login'
-
-
-# Identifiants externes (TMDB, FranceConnect)
-# Ils se lisent dans l'environnement, ou dans les fichiers tmdb.env / franceconnect.env / google.env
-# (non versionnés) à la racine du projet, au format CLE=valeur.
+# Identifiants TMDB : dans l'environnement, ou dans le fichier tmdb.env (non versionné)
+# à la racine du projet, au format CLE=valeur.
 
 def _load_env_file(path):
     if not path.exists():
@@ -146,8 +138,6 @@ def _load_env_file(path):
 
 
 _load_env_file(BASE_DIR / 'tmdb.env')
-_load_env_file(BASE_DIR / 'franceconnect.env')
-_load_env_file(BASE_DIR / 'google.env')
 
 # TMDB (https://developer.themoviedb.org/docs/getting-started)
 
@@ -160,57 +150,3 @@ TMDB_REGION = os.environ.get('TMDB_REGION', 'FR')
 # https://docs.djangoproject.com/en/3.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
-
-# FranceConnect v2 - bac à sable, via mozilla-django-oidc
-# https://docs.partenaires.franceconnect.gouv.fr/fs/fs-integration/env-sandbox-fc/
-# https://mozilla-django-oidc.readthedocs.io/
-# Clés de test par défaut : celles de l'exemple officiel
-# https://github.com/france-connect/service-provider-example
-# Les URLs de retour déclarées pour ces clés sont http://localhost:8080/callback et
-# /logout-callback : lancer `python manage.py runserver localhost:8080`.
-AUTHENTICATION_BACKENDS = [
-    'django.contrib.auth.backends.ModelBackend',
-    'franceconnect.auth.FranceConnectBackend',
-    'google_auth.auth.GoogleBackend',
-]
-
-FC_BASE_URL = os.environ.get('FC_BASE_URL', 'https://fcp-low.sbx.dev-franceconnect.fr/api/v2')
-
-OIDC_RP_CLIENT_ID = os.environ.get('FC_CLIENT_ID', '211286433e39cce01db448d80181bdfd005554b19cd51b3fe7943f6b3b86ab6e')
-OIDC_RP_CLIENT_SECRET = os.environ.get('FC_CLIENT_SECRET', '2791a731e6a59f56b6b4dd0d08c9b1f593b5f3658b9fd731cb24248e2669af4b')
-OIDC_OP_AUTHORIZATION_ENDPOINT = f'{FC_BASE_URL}/authorize'
-OIDC_OP_TOKEN_ENDPOINT = f'{FC_BASE_URL}/token'
-OIDC_OP_USER_ENDPOINT = f'{FC_BASE_URL}/userinfo'
-OIDC_OP_JWKS_ENDPOINT = f'{FC_BASE_URL}/jwks'
-# Valeur initiale : FranceConnectBackend prend l'algorithme annoncé par le jeton (ES256/RS256/HS256).
-OIDC_RP_SIGN_ALGO = 'ES256'
-OIDC_RP_SCOPES = os.environ.get('FC_SCOPES', 'openid given_name family_name preferred_username email')
-OIDC_AUTH_REQUEST_EXTRA_PARAMS = {'acr_values': os.environ.get('FC_ACR_VALUES', 'eidas1')}
-OIDC_AUTHENTICATION_CALLBACK_URL = 'fc_callback'
-OIDC_CALLBACK_CLASS = 'franceconnect.views.FranceConnectCallbackView'
-OIDC_STORE_ID_TOKEN = True  # id_token_hint pour la déconnexion FranceConnect
-OIDC_OP_LOGOUT_URL_METHOD = 'franceconnect.auth.provider_logout'
-OIDC_TIMEOUT = 10
-LOGIN_REDIRECT_URL_FAILURE = '/accounts/login/'
-
-
-# Google (OpenID Connect), via mozilla-django-oidc
-# https://developers.google.com/identity/openid-connect/openid-connect
-# Créer un « ID client OAuth » (application Web) sur https://console.cloud.google.com/apis/credentials
-# avec l'URI de redirection autorisée http://localhost:8080/google/callback/
-# Ces réglages sont propres à Google : les OIDC_* globaux ci-dessus restent ceux de FranceConnect.
-GOOGLE_OIDC = {
-    'OIDC_RP_CLIENT_ID': os.environ.get('GOOGLE_CLIENT_ID', ''),
-    'OIDC_RP_CLIENT_SECRET': os.environ.get('GOOGLE_CLIENT_SECRET', ''),
-    'OIDC_OP_AUTHORIZATION_ENDPOINT': 'https://accounts.google.com/o/oauth2/v2/auth',
-    'OIDC_OP_TOKEN_ENDPOINT': 'https://oauth2.googleapis.com/token',
-    'OIDC_OP_USER_ENDPOINT': 'https://openidconnect.googleapis.com/v1/userinfo',
-    'OIDC_OP_JWKS_ENDPOINT': 'https://www.googleapis.com/oauth2/v3/certs',
-    'OIDC_RP_SIGN_ALGO': 'RS256',
-    'OIDC_RP_SCOPES': 'openid email profile',
-    'OIDC_AUTH_REQUEST_EXTRA_PARAMS': {'prompt': 'select_account'},
-    'OIDC_AUTHENTICATION_CALLBACK_URL': 'google_callback',
-    'OIDC_USE_PKCE': True,
-    'OIDC_STORE_ID_TOKEN': False,
-    'OIDC_TIMEOUT': 10,
-}

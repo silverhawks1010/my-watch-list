@@ -1,17 +1,14 @@
-from django.conf import settings
 from django.db import models
 
 
 class Task(models.Model):
-	"""Entrée de la watchlist d'un utilisateur : une série TMDB (ou un titre saisi à la main)."""
-	user = models.ForeignKey(
-		settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='watchlist'
-	)
+	"""Entrée de la watchlist : une série TMDB (ou un titre saisi à la main)."""
 	title = models.CharField(max_length=200)
 	complete = models.BooleanField(default=False, verbose_name="Vu")
 	created = models.DateTimeField(auto_now_add=True)
 
-	tmdb_id = models.PositiveIntegerField(null=True, blank=True)
+	# Une série TMDB ne peut figurer qu'une fois dans la watchlist.
+	tmdb_id = models.PositiveIntegerField(null=True, blank=True, unique=True)
 	overview = models.TextField(blank=True)
 	poster_path = models.CharField(max_length=255, blank=True)
 	vote_average = models.FloatField(null=True, blank=True)
@@ -20,10 +17,6 @@ class Task(models.Model):
 
 	class Meta:
 		ordering = ['complete', '-created']
-		constraints = [
-			# Une série ne peut apparaître qu'une fois dans la watchlist d'un utilisateur.
-			models.UniqueConstraint(fields=['user', 'tmdb_id'], name='unique_series_per_user'),
-		]
 
 	def __str__(self):
 		return self.title

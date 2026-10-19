@@ -1,14 +1,10 @@
 from django.contrib import messages
-from django.contrib.auth import login
-from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import UserCreationForm
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse_lazy
 from django.views.decorators.http import require_GET, require_POST
-from django.views.generic import CreateView
 
 from .forms import TaskForm
+from .models import Task
 from .tmdb import GENRE_ACTION_ADVENTURE, PROVIDERS, TMDBClient, TMDBError
 
 # Listes de séries consultables (page "Explorer" et API JSON).
@@ -38,34 +34,15 @@ def _get_category(category):
 	return CATEGORIES[category]
 
 
-def _tmdb_ids(user):
-	return set(user.watchlist.exclude(tmdb_id=None).values_list('tmdb_id', flat=True))
+def _tmdb_ids():
+	return set(Task.objects.exclude(tmdb_id=None).values_list('tmdb_id', flat=True))
 
 
-class SignUpView(CreateView):
-	"""Création de compte avec le formulaire fourni par Django, puis connexion directe."""
-	form_class = UserCreationForm
-	template_name = 'registration/signup.html'
-	success_url = reverse_lazy('list')
-
-	def dispatch(self, request, *args, **kwargs):
-		if request.user.is_authenticated:
-			return redirect('list')
-		return super().dispatch(request, *args, **kwargs)
-
-	def form_valid(self, form):
-		response = super().form_valid(form)
-		login(self.request, self.object, backend='django.contrib.auth.backends.ModelBackend')
-		messages.success(self.request, f"Bienvenue {self.object.username} !")
-		return response
-
-
-@login_required
 def index(request):
-	form = TaskForm(user=request.user)
+	form = TaskForm()
 
 	if request.method == 'POST':
-		form = TaskForm(request.POST, user=request.user)
+		form = TaskForm(request.POST)
 		if form.is_valid():
 			form.save()
 		else:
@@ -74,7 +51,7 @@ def index(request):
 		return redirect('/')
 
 	context = {
-		'tasks': request.user.watchlist.all(),
+		'tasks': Task.objects.all(),
 		'form': form,
 		'providers': PROVIDERS,
 		'categories': CATEGORIES,
@@ -82,7 +59,6 @@ def index(request):
 	return render(request, 'tasks/list.html', context)
 
 
-@login_required
 @require_POST
 def addFromProvider(request, provider):
 	if provider not in PROVIDERS:
@@ -90,15 +66,15 @@ def addFromProvider(request, provider):
 	name = PROVIDERS[provider]['name']
 
 	try:
-		shows = TMDBClient().popular_on(provider, count=10, exclude_ids=_tmdb_ids(request.user))
+		shows = TMDBClient().popular_on(provider, count=10, exclude_ids=_tmdb_ids())
 	except TMDBError as e:
 		messages.error(request, str(e))
 		return redirect('/')
 
 	# Les séries déjà présentes sont exclues en amont ; ignore_conflicts s'appuie en plus
-	# sur la contrainte d'unicité (user, tmdb_id) si deux ajouts ont lieu en même temps.
-	request.user.watchlist.bulk_create(
-		[request.user.watchlist.model(user=request.user, provider=name, **show) for show in shows],
+	# sur la contrainte d'unicité de tmdb_id si deux ajouts ont lieu en même temps.
+	Task.objects.bulk_create(
+		[Task(provider=name, **show) for show in shows],
 		ignore_conflicts=True,
 	)
 	if len(shows) < 10:
@@ -108,10 +84,9 @@ def addFromProvider(request, provider):
 	return redirect('/')
 
 
-@login_required
 @require_POST
 def addSeries(request, tmdb_id):
-	if request.user.watchlist.filter(tmdb_id=tmdb_id).exists():
+	if Task.objects.filter(tmdb_id=tmdb_id).exists():
 		messages.info(request, "Cette série est déjà dans la watchlist.")
 	else:
 		try:
@@ -119,12 +94,11 @@ def addSeries(request, tmdb_id):
 		except TMDBError as e:
 			messages.error(request, str(e))
 		else:
-			request.user.watchlist.create(**show)
+			Task.objects.create(**show)
 			messages.success(request, f"« {show['title']} » ajoutée à la watchlist.")
 	return redirect(request.POST.get('next') or '/')
 
 
-@login_required
 @require_GET
 def explore(request, category):
 	cat = _get_category(category)
@@ -134,7 +108,7 @@ def explore(request, category):
 		messages.error(request, str(e))
 		return redirect('/')
 
-	in_watchlist = _tmdb_ids(request.user)
+	in_watchlist = _tmdb_ids()
 	for show in shows:
 		show['in_watchlist'] = show['tmdb_id'] in in_watchlist
 		if show['poster_path']:
@@ -144,7 +118,6 @@ def explore(request, category):
 	return render(request, 'tasks/explore.html', context)
 
 
-@login_required
 @require_GET
 def apiSeries(request, category):
 	cat = _get_category(category)
@@ -155,19 +128,16 @@ def apiSeries(request, category):
 	return JsonResponse({'category': cat['label'], 'count': len(shows), 'results': shows})
 
 
-@login_required
 @require_POST
 def toggleWatched(request, pk):
-	# Filtrer sur l'utilisateur : la série d'un autre compte renvoie 404.
-	task = get_object_or_404(request.user.watchlist, id=pk)
+	task = get_object_or_404(Task, id=pk)
 	task.complete = not task.complete
 	task.save(update_fields=['complete'])
 	return redirect('/')
 
 
-@login_required
 def deleteTask(request, pk):
-	item = get_object_or_404(request.user.watchlist, id=pk)
+	item = get_object_or_404(Task, id=pk)
 
 	if request.method == "POST":
 		item.delete()

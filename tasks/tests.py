@@ -1,8 +1,8 @@
 import json
 from datetime import date
 from unittest.mock import MagicMock, patch
+from urllib.error import URLError
 
-from django.contrib.auth.models import User
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -10,17 +10,15 @@ from django.urls import reverse
 from tasks.forms import TaskForm
 from tasks.models import Task
 from tasks.tmdb import TMDBClient, TMDBError, normalize_show
+from tasks import mcp as mcp_tools
+from mcp_server import mcp_server
 
 
-class LoggedInTestCase(TestCase):
-    """Chaque test démarre avec un utilisateur connecté (self.user)."""
-
-    def setUp(self):
-        self.user = User.objects.create_user("alice", password="motdepasse-solide-42")
-        self.client.force_login(self.user)
+class WatchlistTestCase(TestCase):
+    """Une seule watchlist, sans authentification."""
 
     def add(self, **fields):
-        return Task.objects.create(user=self.user, **fields)
+        return Task.objects.create(**fields)
 
 
 def fake_show(i, **extra):
@@ -35,7 +33,7 @@ def fake_show(i, **extra):
     }
 
 
-class TaskModelTest(LoggedInTestCase):
+class TaskModelTest(WatchlistTestCase):
     """Tests liés au modèle Task (entrée de watchlist)"""
 
     def test_task_creation_defaults(self):
@@ -55,15 +53,15 @@ class TaskModelTest(LoggedInTestCase):
         self.assertEqual(task.poster_url, "https://image.tmdb.org/t/p/w342/abc.jpg")
 
 
-class TaskFormTest(LoggedInTestCase):
+class TaskFormTest(WatchlistTestCase):
     """Tests du formulaire TaskForm"""
 
     def test_task_form_valid(self):
-        form = TaskForm(data={"title": "Nouvelle série"}, user=self.user)
+        form = TaskForm(data={"title": "Nouvelle série"})
         self.assertTrue(form.is_valid())
 
     def test_task_form_invalid_without_title(self):
-        form = TaskForm(data={}, user=self.user)
+        form = TaskForm(data={})
         self.assertFalse(form.is_valid())
         self.assertIn("title", form.errors)
 
@@ -127,7 +125,7 @@ class TMDBClientTest(TestCase):
             TMDBClient(token="tok").popular_on("disney")
 
 
-class TaskViewsTest(LoggedInTestCase):
+class TaskViewsTest(WatchlistTestCase):
     """Tests des vues"""
 
     def setUp(self):
@@ -172,7 +170,7 @@ class TaskViewsTest(LoggedInTestCase):
 
 
 @patch("tasks.views.TMDBClient")
-class TMDBViewsTest(LoggedInTestCase):
+class TMDBViewsTest(WatchlistTestCase):
     """Tests des vues qui appellent TMDB (client simulé)"""
 
     def test_add_10_netflix_series(self, client_cls):
@@ -276,7 +274,7 @@ def fake_tmdb_urlopen(request, timeout=None):
 
 @override_settings(TMDB_API_TOKEN="tok")
 @patch("tasks.tmdb.urlopen", side_effect=fake_tmdb_urlopen)
-class DuplicatesTest(LoggedInTestCase):
+class DuplicatesTest(WatchlistTestCase):
     """Une même série (même ID TMDB) ne doit jamais être créée deux fois."""
 
     def click(self, provider):
@@ -305,12 +303,6 @@ class DuplicatesTest(LoggedInTestCase):
         self.assertEqual(Task.objects.count(), 100)
         self.assertContains(response, "Seulement 0 nouvelles séries")
 
-    def test_same_series_allowed_for_two_users(self, urlopen):
-        bob = User.objects.create_user("bob", password="motdepasse-solide-42")
-        self.add(title="A", tmdb_id=1)
-        Task.objects.create(user=bob, title="A", tmdb_id=1)
-        self.assertEqual(Task.objects.filter(tmdb_id=1).count(), 2)
-
     def test_database_rejects_duplicate_tmdb_id(self, urlopen):
         self.add(title="A", tmdb_id=1)
         with self.assertRaises(IntegrityError):
@@ -324,107 +316,109 @@ class DuplicatesTest(LoggedInTestCase):
         self.assertContains(response, "déjà dans la watchlist")
 
 
-class AuthTest(TestCase):
-    """Connexion, déconnexion, création de compte"""
+def fake_search_urlopen(request, timeout=None):
+    """Simule /search/tv : deux séries, avec des champs bruts inutiles à la watchlist."""
+    payload = {"page": 1, "total_pages": 1, "results": [
+        {"id": 95396, "name": "Severance", "first_air_date": "2022-02-17", "overview": "Mark dirige une équipe…",
+         "poster_path": "/sev.jpg", "vote_average": 8.4, "popularity": 120.5, "genre_ids": [18]},
+        {"id": 1234, "name": "Severance (court-métrage)", "first_air_date": "", "overview": "",
+         "poster_path": None, "vote_average": 0, "popularity": 0.1, "genre_ids": []},
+    ]}
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.read.return_value = json.dumps(payload).encode()
+    return response
 
-    PASSWORD = "motdepasse-solide-42"
 
-    def test_anonymous_is_redirected_to_login(self):
-        for url in [
-            reverse("list"),
-            reverse("explore", args=["top-netflix"]),
-            reverse("api_series", args=["action-adventure"]),
-            reverse("delete", args=[1]),
-        ]:
-            response = self.client.get(url)
-            self.assertRedirects(response, f"{reverse('login')}?next={url}", fetch_redirect_response=False)
+class MCPToolsTest(TestCase):
+    """Outils MCP (tasks/mcp.py) : même base que l'interface web."""
 
-    def test_anonymous_post_is_redirected_to_login(self):
-        response = self.client.post(reverse("add_from_provider", args=["netflix"]))
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith(reverse("login")))
-        self.assertEqual(Task.objects.count(), 0)
+    async def test_tools_are_published(self):
+        names = {tool.name for tool in await mcp_server.list_tools()}
+        self.assertLessEqual(
+            {"search_series", "list_series", "add_series", "delete_series", "mark_series_watched"}, names
+        )
 
-    def test_login_page(self):
-        response = self.client.get(reverse("login"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Créer un compte")
+    async def test_list_series_in_web_order(self):
+        await Task.objects.acreate(title="Lupin", complete=True)
+        await Task.objects.acreate(title="Dark", tmdb_id=70523)
 
-    def test_login_then_redirect_to_watchlist(self):
-        User.objects.create_user("alice", password=self.PASSWORD)
-        response = self.client.post(reverse("login"), {"username": "alice", "password": self.PASSWORD})
-        self.assertRedirects(response, reverse("list"))
+        series = await mcp_tools.list_series()
 
-    def test_login_wrong_password(self):
-        User.objects.create_user("alice", password=self.PASSWORD)
-        response = self.client.post(reverse("login"), {"username": "alice", "password": "faux"})
-        self.assertEqual(response.status_code, 200)
-        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual([(s["title"], s["watched"]) for s in series], [("Dark", False), ("Lupin", True)])
+        self.assertEqual(series[0]["tmdb_id"], 70523)
 
-    def test_logout(self):
-        user = User.objects.create_user("alice", password=self.PASSWORD)
-        self.client.force_login(user)
+    async def test_delete_series_is_reflected_on_web_page(self):
+        task = await Task.objects.acreate(title="Dark")
 
-        response = self.client.post(reverse("logout"))
+        deleted = await mcp_tools.delete_series(task.id)
 
-        self.assertRedirects(response, reverse("login"))
-        self.assertNotIn("_auth_user_id", self.client.session)
-        self.assertEqual(self.client.get(reverse("list")).status_code, 302)
+        self.assertEqual(deleted["title"], "Dark")
+        response = await self.async_client.get(reverse("list"))
+        self.assertNotContains(response, "Dark")
 
-    def test_signup_creates_account_and_logs_in(self):
-        response = self.client.post(reverse("signup"), {
-            "username": "nouveau",
-            "password1": self.PASSWORD,
-            "password2": self.PASSWORD,
+    async def test_mark_series_watched_is_reflected_on_web_page(self):
+        task = await Task.objects.acreate(title="Dark")
+
+        series = await mcp_tools.mark_series_watched(task.id)
+
+        self.assertTrue(series["watched"])
+        response = await self.async_client.get(reverse("list"))
+        self.assertContains(response, "is-watched")
+
+    async def test_unknown_id_raises_clear_error(self):
+        for tool in (mcp_tools.delete_series, mcp_tools.mark_series_watched):
+            with self.assertRaisesMessage(ValueError, "Aucune série avec l'id 999"):
+                await tool(999)
+
+
+@override_settings(TMDB_API_TOKEN="tok")
+@patch("tasks.tmdb.urlopen", side_effect=fake_search_urlopen)
+class MCPSearchTest(TestCase):
+    """De la phrase à la série : search_series puis add_series, sans second appel à TMDB."""
+
+    async def test_search_returns_fields_ready_for_add_series(self, urlopen):
+        results = await mcp_tools.search_series("Severance")
+
+        self.assertEqual(results[0], {
+            "tmdb_id": 95396, "title": "Severance", "first_air_date": "2022-02-17",
+            "overview": "Mark dirige une équipe…", "poster_path": "/sev.jpg", "vote_average": 8.4,
+            "in_watchlist": False,
         })
+        self.assertEqual(results[1]["first_air_date"], "")
+        self.assertIn("/search/tv?", urlopen.call_args.args[0].full_url)
+        self.assertIn("query=Severance", urlopen.call_args.args[0].full_url)
 
-        self.assertRedirects(response, reverse("list"))
-        user = User.objects.get(username="nouveau")
-        self.assertEqual(int(self.client.session["_auth_user_id"]), user.id)
+    async def test_search_then_add_shows_on_web_page(self, urlopen):
+        found = (await mcp_tools.search_series("Severance"))[0]
+        found.pop("in_watchlist")
 
-    def test_signup_rejects_mismatched_passwords(self):
-        response = self.client.post(reverse("signup"), {
-            "username": "nouveau",
-            "password1": self.PASSWORD,
-            "password2": "autre-chose-99",
-        })
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(User.objects.filter(username="nouveau").exists())
+        added = await mcp_tools.add_series(**found)
 
+        self.assertEqual(urlopen.call_count, 1)
+        task = await Task.objects.aget(id=added["id"])
+        self.assertEqual(
+            (task.title, task.tmdb_id, task.first_air_date, task.poster_path, task.vote_average),
+            ("Severance", 95396, date(2022, 2, 17), "/sev.jpg", 8.4),
+        )
+        response = await self.async_client.get(reverse("list"))
+        self.assertContains(response, "Severance")
+        self.assertContains(response, "https://image.tmdb.org/t/p/w342/sev.jpg")
+        self.assertTrue((await mcp_tools.search_series("Severance"))[0]["in_watchlist"])
 
-class WatchlistIsolationTest(LoggedInTestCase):
-    """Chaque utilisateur ne voit et ne modifie que sa propre watchlist"""
+    async def test_same_series_cannot_be_added_twice(self, urlopen):
+        await mcp_tools.add_series(tmdb_id=95396, title="Severance")
+        with self.assertRaisesMessage(ValueError, "déjà dans la watchlist"):
+            await mcp_tools.add_series(tmdb_id=95396, title="Severance")
 
-    def setUp(self):
-        super().setUp()
-        self.bob = User.objects.create_user("bob", password="motdepasse-solide-42")
-        self.bob_task = Task.objects.create(user=self.bob, title="Série de Bob", tmdb_id=5)
-        self.add(title="Série d'Alice")
+    async def test_add_series_rejects_blank_title_and_bad_date(self, urlopen):
+        with self.assertRaisesMessage(ValueError, "Série invalide"):
+            await mcp_tools.add_series(tmdb_id=1, title="   ")
+        with self.assertRaisesMessage(ValueError, "first_air_date invalide"):
+            await mcp_tools.add_series(tmdb_id=1, title="X", first_air_date="17/02/2022")
+        self.assertEqual(await Task.objects.acount(), 0)
 
-    def test_index_only_shows_own_watchlist(self):
-        response = self.client.get(reverse("list"))
-        self.assertContains(response, "Série d&#x27;Alice")
-        self.assertNotContains(response, "Série de Bob")
-
-    def test_cannot_toggle_other_users_series(self):
-        response = self.client.post(reverse("toggle_watched", args=[self.bob_task.id]))
-        self.assertEqual(response.status_code, 404)
-        self.bob_task.refresh_from_db()
-        self.assertFalse(self.bob_task.complete)
-
-    def test_cannot_delete_other_users_series(self):
-        response = self.client.post(reverse("delete", args=[self.bob_task.id]))
-        self.assertEqual(response.status_code, 404)
-        self.assertTrue(Task.objects.filter(id=self.bob_task.id).exists())
-
-    @patch("tasks.views.TMDBClient")
-    def test_other_users_series_not_excluded_from_my_additions(self, client_cls):
-        client_cls.return_value.popular_on.return_value = []
-        self.client.post(reverse("add_from_provider", args=["netflix"]))
-
-        exclude_ids = client_cls.return_value.popular_on.call_args.kwargs["exclude_ids"]
-        self.assertNotIn(5, exclude_ids)
-
-    def test_manual_title_of_other_user_is_allowed(self):
-        self.client.post("/", {"title": "Série de Bob"})
-        self.assertTrue(self.user.watchlist.filter(title="Série de Bob").exists())
+    async def test_tmdb_error_is_reported_to_the_agent(self, urlopen):
+        urlopen.side_effect = URLError("down")
+        with self.assertRaisesMessage(ValueError, "TMDB injoignable"):
+            await mcp_tools.search_series("Severance")
